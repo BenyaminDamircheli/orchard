@@ -14,7 +14,7 @@ let p2pParams: NWParameters = {
     return p
 }()
 
-/// Send a framed message over a connection.
+/// Writes a single message as a 4-byte little-endian length prefix followed by `data` on `connection`.
 func sendFramed(_ connection: NWConnection, _ data: Data, completion: @escaping (NWError?) -> Void)
 {
     var length = UInt32(data.count).littleEndian
@@ -23,17 +23,20 @@ func sendFramed(_ connection: NWConnection, _ data: Data, completion: @escaping 
     connection.send(content: frame, completion: .contentProcessed(completion))
 }
 
+/// Incrementally reads length-prefixed frames from an `NWConnection` and delivers each payload to `handler`.
 class FrameReader {
     private var buffer = Data()
     private let connection: NWConnection
     private let handler: (Data) -> Void
 
+    /// Starts the receive loop for `connection`; each complete frame is passed to `handler`.
     init(_ connection: NWConnection, handler: @escaping (Data) -> Void) {
         self.connection = connection
         self.handler = handler
         readMore()
     }
 
+    /// Issues another `receive` on the connection and appends bytes into `buffer` until the connection completes or errors.
     private func readMore() {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) {
             [weak self] data, _, isComplete, error in
@@ -48,6 +51,7 @@ class FrameReader {
         }
     }
 
+    /// While at least one full frame is present (4-byte LE length + payload), removes it from `buffer` and calls `handler`.
     private func drainFrames() {
         while buffer.count >= 4 {
             let length = Int(buffer.withUnsafeBytes { $0.load(as: UInt32.self).littleEndian })
@@ -59,6 +63,7 @@ class FrameReader {
     }
 }
 
+/// Blocks until exactly `count` bytes are read from `fd`, or returns nil on EOF/error/partial read failure.
 func readExactly(_ fd: Int32, _ count: Int) -> Data? {
     var buf = Data(count: count)
     var total = 0
@@ -70,6 +75,7 @@ func readExactly(_ fd: Int32, _ count: Int) -> Data? {
     return buf
 }
 
+/// Creates a listening Unix domain stream socket at `path` (replacing any existing file) for local IPC with Python.
 func createUDS(_ path: String) -> Int32 {
     let fd = socket(AF_UNIX, SOCK_STREAM, 0)
     guard fd >= 0 else {
@@ -102,6 +108,9 @@ func createUDS(_ path: String) -> Int32 {
     return fd
 }
 
+/// Discovers coordinator services (using Bonjour over AWDL), buffers and relays
+/// "found" and "lost" coordinator events over a Unix socket to a local Python client.
+/// Used for dynamic cluster detection via a control IPC channel.
 func runDiscover(controlPath: String) {
     let queue = DispatchQueue(label: "orchard.discover", qos: .userInitiated)
     let lock = NSLock()
@@ -109,6 +118,7 @@ func runDiscover(controlPath: String) {
     var pendingLines: [String] = []
     var clientFd: Int32 = -1
 
+    /// Writes one newline-terminated text line to the connected Python client, or queues it until a client connects.
     func sendLine(_ line: String) {
         lock.lock()
         if clientFd >= 0 {
@@ -136,9 +146,8 @@ func runDiscover(controlPath: String) {
             switch change {
             case .added(let result):
                 if case .service(let name, _, _, _) = result.endpoint,
-                    name.hasPrefix("orchard-")
+                   name.hasPrefix("orchard-")
                 {
-
                     if case .bonjour(let record) = result.metadata {
                         let dict = record.dictionary
                         var props: [String: String] = [:]
@@ -228,6 +237,7 @@ func runDiscover(controlPath: String) {
     dispatchMain()
 }
 
+/// Runs the AWDL mesh: advertises or joins Bonjour peers, assigns ranks, relays framed traffic between peers and Python over UDS.
 func runMesh(cluster: String, world_size: Int, controlPath: String, isCoordinator: Bool,
              clusterName: String, uid: String, scriptName: String) {
     let queue = DispatchQueue(label: "orchard.p2p", qos: .userInitiated)
@@ -269,6 +279,7 @@ func runMesh(cluster: String, world_size: Int, controlPath: String, isCoordinato
 
     var frameReaders: [FrameReader] = []
 
+    /// Tells Python that the peer with `rank` dropped (writes an `OP_DISCONNECT` header on the control socket).
     func notifyDisconnect(_ rank: Int) {
         guard localSocket >= 0 else { return }
         var header = Data(count: 9)
@@ -288,6 +299,7 @@ func runMesh(cluster: String, world_size: Int, controlPath: String, isCoordinato
         fputs("[p2p] Notified Python: rank \(rank) disconnected\n", stderr)
     }
 
+    /// Starts a `FrameReader` on `conn`; each payload from `rank` is forwarded to Python as `OP_RECV` plus bytes.
     func startReading(_ conn: NWConnection, _ rank: Int) {
         fputs(
             "[p2p] startReading for rank \(rank) on conn \(conn.endpoint) state=\(conn.state)\n",
@@ -314,6 +326,7 @@ func runMesh(cluster: String, world_size: Int, controlPath: String, isCoordinato
         frameReaders.append(reader)
     }
 
+    /// Stores `conn` for `rank`, bumps the connected-peer count, and signals when all expected peers are linked.
     func registerConn(_ rank: Int, _ conn: NWConnection) {
         lock.lock()
         connByRank[rank] = conn
