@@ -1,10 +1,30 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
 [project]
 name = "orchard"
 version = "0.1.0"
-description = "Add your description here"
+description = "Distributed ML training across MacBooks. Zero config."
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
     "mlx>=0.31.1",
     "numpy>=2.4.3",
+    "zeroconf>=0.131",
+    "rich>=13",
+    "textual>=0.50",
 ]
+
+[project.optional-dependencies]
+dev = ["pytest>=7"]
+examples = ["mlx-lm>=0.18"]
+
+[tool.hatch.build.targets.sdist]
+include = ["orchard/", "README.md"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["orchard"]
+
+[project.scripts]
+orchard = "orchard.cli:main"

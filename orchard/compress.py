@@ -14,7 +14,7 @@ def _make_dct_basis(n: int) -> np.ndarray:
 
 def _get_divisors(n: int) -> set[int]:
     divs = set()
-    for i in range(1, n**0.5 + 1):
+    for i in range(1, int(n**0.5) + 1):
         if n % i == 0:
             divs.add(i)
             divs.add(n // i)

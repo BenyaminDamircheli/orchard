@@ -7,8 +7,8 @@ from .._utils import get_logger
 
 log = get_logger("swift")
 
-_BIN_DIR = Path.home() / ".grove" / "bin"
-_BIN_NAME = "grove-p2p-helper"
+_BIN_DIR = Path.home() / ".orchard" / "bin"
+_BIN_NAME = "orchard-p2p-helper"
 _SWIFT_SRC = Path(__file__).parent / "p2p_helper.swift"
 
 

@@ -10,7 +10,7 @@ import numpy as np
 
 from .._types import MAGIC
 from .base import Transport, Connection
-from _utils import get_logger
+from .._utils import get_logger
 
 
 log = get_logger("p2p")
@@ -44,7 +44,7 @@ def _recvall(fd: int, n: int) -> bytes:
 
 
 def discover_p2p_clusters(timeout: float = 10.0) -> list[dict]:
-    from swift.compile import ensure_compiled
+    from ..swift.compile import ensure_compiled
     helper_path = ensure_compiled()
     ctrl_path = f"/tmp/orchard_discover_{os.getpid()}.sock"
 
@@ -103,7 +103,7 @@ def discover_p2p_clusters(timeout: float = 10.0) -> list[dict]:
 
 class P2PLiveBrowser:
     def __init__(self) -> None:
-        from swift.compile import ensure_compiled
+        from ..swift.compile import ensure_compiled
         self._helper_path = ensure_compiled()
         self._ctrl_path = f"/tmp/orchard_discover_{os.getpid()}.sock"
         self._clusters: dict[str, dict] = {}
