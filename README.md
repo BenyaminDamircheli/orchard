@@ -76,7 +76,7 @@ def main():
 
 - **header**: the cluster name and ID, your role and rank, the data plane (wifi or awdl), and the run state (starting, training, complete, or failed) with elapsed time.
 - **cards**: your current step, loss with its trend, mean and slowest sync time, and steps per second.
-- **loss chart**: the cluster's mean loss over time. Low values are green and high values are red.
+- **loss chart**: the cluster's mean loss over time. Low values are green and high values are orange.
 - **nodes**: one row per Mac with its step, loss, and sync time. The panel border shows the ring order. Dead nodes show a red dot.
 - **output**: everything your script prints, plus orchard's own warnings. Errors show in red with the full traceback.
 
@@ -97,26 +97,6 @@ If something goes wrong, the Swift helper's log stays in `~/.orchard/logs/`. Log
 The collective layer is a ring all-reduce with sub-chunking. The transport layer starts on a peer-to-peer link and probes for a direct TCP path during init; if both peers are on the same Wi-Fi, the data plane upgrades and the P2P link drops to control-plane duty.
 
 There is also a `DiLoCo` / `SparseLoCo` wrapper for inner-outer optimization. Useful when you really are on a slow link, since you can run hundreds of local steps between syncs.
-
-## fixes in this version
-
-These bugs stopped multi-machine training or gave wrong results:
-
-- **Ring all-reduce crashed on start.** `RingAllReduce` called `_setup_ring`, but the method was named `setup_ring`. Every run with 2 or more nodes raised `AttributeError`.
-- **`all_gather` returned nothing.** The function body was cut off, so SparseLoCo, DeMo, quantized DiLoCo, and `orchard.all_gather` all failed. The GRPO quickstart uses SparseLoCo, so it could not run on 2 Macs.
-- **Gradients inside lists were not averaged.** The gradient packer only walked dicts. Models that keep layers in a list (most transformers, and `distributed_train.py`) sent zero values, and each Mac trained alone without an error. The packer now uses `mlx.utils.tree_flatten`.
-- **Ring order was wrong after a node dropped.** After a reform, the ring used the global rank instead of the position in the live ring. For example, ranks 0 and 2 in a 2-node ring both took slot 0, and the sums were wrong.
-- **The Swift helper could freeze training.** Its stderr went to a pipe that nothing read, and it logged every received frame. When the 64 KB pipe filled, the helper blocked. The helper now writes to a log file, and the per-frame log line is gone.
-- **Messages could interleave on the helper socket.** Each peer connection had its own send lock, but all peers share one socket. With 3 or more Macs, two threads could write at the same time and corrupt the stream. All connections now share one lock.
-- **The coordinator gave up after 30 seconds.** If the other Macs took longer to join, `orchard start` failed with "Swift helper died before ready". The CLI now waits until all Macs join or you press Ctrl-C. The helper process also stops when you cancel, so it no longer keeps advertising a dead cluster.
-- **Healthy nodes were removed as "stragglers".** With 3 or more nodes, a node more than 2 steps behind the median was removed. Step counts arrive every 2 seconds, so fast training removed healthy nodes. Synchronous all-reduce keeps nodes in step anyway, so this check is gone. Nodes are still removed on disconnect or a missed heartbeat.
-- **TCP-mode joiners never got the script.** `orchard join` with `ORCHARD_TRANSPORT=tcp` stopped with "script not received". The joiner now requests the script from the coordinator.
-- **The dashboard log was always empty.** Textual replaces `sys.stdout` while the app runs, so the old capture never received output. The dashboard now uses Textual's print capture. Orchard's log lines go to the output panel too, instead of drawing over the screen.
-- **Stats were wrong.** Each `average_gradients` call reset the reported loss to 0. DiLoCo and SparseLoCo never advanced the step counter. The coordinator always showed its own host as `node-0`. `orchard.report(loss)` now advances the step, and every sync path records sync time.
-- **Clusters never left the picker.** The AWDL browser ignored "lost" events, and the Bonjour browser could not match removed services. Both now remove clusters that go away.
-- **The README paths were wrong.** The examples live in `orchard/examples/`, not `examples/`.
-
-The UI is new: a shared color theme, the dashboard and picker above, a spinner while Macs connect, and a clean exit on Ctrl-C.
 
 ## tests
 

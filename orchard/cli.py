@@ -54,7 +54,7 @@ def _load_main(script: str):
     spec.loader.exec_module(module)
     fn = getattr(module, "main", None) or getattr(module, "worker", None)
     if fn is None:
-        console.print(f"  [red]{script} must define a main() function[/]")
+        console.print(f"  [{PALETTE['bad']}]{script} must define a main() function[/]")
         sys.exit(1)
     return fn
 
@@ -110,7 +110,7 @@ def _train(worker_fn, args, get_state, *, cluster: str, uid: str, rank: int | No
         cluster=cluster, uid=uid, rank=rank, role=role, data_plane=data_plane,
     )
     if app.training_error is not None:
-        console.print(f"\n  [red]training failed:[/] {app.training_error}\n")
+        console.print(f"\n  [{PALETTE['bad']}]training failed:[/] {app.training_error}\n")
         console.print(app.training_trace, markup=False, highlight=False)
         sys.exit(1)
 
@@ -143,7 +143,7 @@ def cmd_start(args):
 
     _quiet_unless_logs(args)
     if args.n < 2:
-        console.print("  [red]-n must be at least 2. Use [bold]orchard run[/] for one device.[/]")
+        console.print(f"  [{PALETTE['bad']}]-n must be at least 2. Use [bold]orchard run[/] for one device.[/]")
         sys.exit(2)
 
     name = args.name or _generate_name()
@@ -151,7 +151,7 @@ def cmd_start(args):
     worker_fn = _load_main(args.script)
     transport = _transport_name()
 
-    console.print(header_line(f"{name}  [dim cyan]{uid}[/]", dim_extra=os.path.basename(args.script)))
+    console.print(header_line(f"{name}  [{PALETTE['id']}]{uid}[/]", dim_extra=os.path.basename(args.script)))
     console.print()
 
     logging.disable(logging.CRITICAL)
@@ -213,7 +213,7 @@ def _choose_cluster(args, transport: str) -> dict | None:
             with console.status(f"looking for [bold]{args.cluster_name}[/]...", spinner="dots"):
                 cluster = _wait_for_cluster(browser, args.cluster_name, timeout=15.0)
             if cluster is None:
-                console.print(f"  [red]cluster '{args.cluster_name}' not found nearby[/]")
+                console.print(f"  [{PALETTE['bad']}]cluster '{args.cluster_name}' not found nearby[/]")
                 sys.exit(1)
             return cluster
 
@@ -246,7 +246,7 @@ def cmd_join(args):
     cluster_name = cluster["name"]
     cluster_uid = cluster.get("uid", "")
     expected = int(cluster.get("expected", 2))
-    console.print(header_line(f"{cluster_name}  [dim cyan]{cluster_uid}[/]", dim_extra="joining"))
+    console.print(header_line(f"{cluster_name}  [{PALETTE['id']}]{cluster_uid}[/]", dim_extra="joining"))
     console.print()
 
     logging.disable(logging.CRITICAL)
@@ -256,7 +256,7 @@ def cmd_join(args):
     _print_data_plane()
 
     if orchard._received_script is None:
-        console.print("  [red]script not received from coordinator[/]")
+        console.print(f"  [{PALETTE['bad']}]script not received from coordinator[/]")
         sys.exit(1)
 
     script_name, script_content = orchard._received_script
@@ -315,7 +315,7 @@ def cmd_status(_args):
         title=Text("  clusters nearby", style=PALETTE["accent"]), title_justify="left",
     )
     table.add_column("name", style="bold")
-    table.add_column("id", style="cyan dim")
+    table.add_column("id", style=PALETTE["id"])
     table.add_column("script")
     table.add_column("size", style=PALETTE["ok"])
     table.add_column("host", style="dim")
@@ -366,7 +366,7 @@ def main():
         console.print("\n  [dim]cancelled[/]")
         sys.exit(130)
     except (TimeoutError, ConnectionError) as e:
-        console.print(f"\n  [red]{e}[/]")
+        console.print(f"\n  [{PALETTE['bad']}]{e}[/]")
         sys.exit(1)
 
 

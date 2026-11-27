@@ -7,7 +7,7 @@ from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal
 from textual.widgets import DataTable, Footer, Static
-from .theme import AMBER, BRAND, ORCHARD_THEME, SKY
+from .theme import INFO, LOGO, ORCHARD_THEME, WARNING
 
 _SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 
@@ -29,13 +29,13 @@ def _describe(cluster: dict) -> Text:
     size = cluster.get("expected", "?")
     text = Text()
     text.append(cluster.get("name", "?"), style="bold")
-    text.append(f"  {cluster.get('uid', '?')}\n", style=SKY)
+    text.append(f"  {cluster.get('uid', '?')}\n", style=INFO)
     text.append("runs ", style="dim")
     text.append(cluster.get("script", "?"), style="bold")
     text.append(f" across {size} Macs, started by ", style="dim")
     text.append(cluster.get("hostname", "?"))
     text.append("\n\n")
-    text.append("Joining downloads this script and runs it on this Mac. ", style=AMBER)
+    text.append("Joining downloads this script and runs it on this Mac. ", style=WARNING)
     text.append("Only join clusters you trust.", style="dim")
     return text
 
@@ -51,7 +51,7 @@ class JoinApp(App):
     #hint { color: $text-muted; height: 1; margin-bottom: 1; }
     #clusters {
         height: 1fr;
-        border: round $panel-lighten-2;
+        border: round $frame;
         border-title-color: $text-muted;
         background: $background;
     }
@@ -60,7 +60,7 @@ class JoinApp(App):
     #clusters > .datatable--cursor { background: $primary 30%; color: $foreground; text-style: bold; }
     #empty {
         height: 1fr;
-        border: round $panel-lighten-2;
+        border: round $frame;
         border-title-color: $text-muted;
         content-align: center middle;
         text-align: center;
@@ -69,7 +69,7 @@ class JoinApp(App):
     #details {
         height: auto;
         min-height: 5;
-        border: round $panel-lighten-2;
+        border: round $frame;
         border-title-color: $text-muted;
         padding: 0 1;
         margin-bottom: 1;
@@ -84,6 +84,8 @@ class JoinApp(App):
 
     def __init__(self, browser: ClusterBrowser, transport: str = "p2p") -> None:
         super().__init__()
+        self.register_theme(ORCHARD_THEME)
+        self.theme = ORCHARD_THEME.name
         self._browser = browser
         self._transport = transport
         self._clusters: list[dict] = []
@@ -93,7 +95,7 @@ class JoinApp(App):
 
     def compose(self) -> ComposeResult:
         with Horizontal(id="topbar"):
-            yield Static(f"{BRAND}  [bold]join a cluster[/]", id="brand")
+            yield Static(f"{LOGO}  [bold]join a cluster[/]", id="brand")
             yield Static("", id="scan")
         medium = "over AirDrop (AWDL)" if self._transport == "p2p" else "on this network"
         yield Static(f"Looking for Macs running [b]orchard start[/] {medium}.", id="hint")
@@ -123,8 +125,6 @@ class JoinApp(App):
         yield Footer()
 
     def on_mount(self) -> None:
-        self.register_theme(ORCHARD_THEME)
-        self.theme = ORCHARD_THEME.name
         self.set_interval(1.0, self._refresh_clusters)
         self.set_interval(0.1, self._tick_spinner)
         self._refresh_clusters()
@@ -134,7 +134,7 @@ class JoinApp(App):
         self._frame = (self._frame + 1) % len(_SPINNER)
         count = len(self._clusters)
         found = f"{count} found" if count else "scanning"
-        self.query_one("#scan", Static).update(f"[$secondary]{_SPINNER[self._frame]}[/] {found}")
+        self.query_one("#scan", Static).update(f"[$primary]{_SPINNER[self._frame]}[/] {found}")
 
     def _selected_uid(self) -> str | None:
         table = self.query_one("#clusters", DataTable)
@@ -156,7 +156,7 @@ class JoinApp(App):
             uid = c.get("uid", "?")
             table.add_row(
                 Text(c.get("name", "?"), style="bold"),
-                Text(uid, style=SKY),
+                Text(uid, style=INFO),
                 c.get("script", "?"),
                 f"{c.get('expected', '?')} Macs",
                 Text(c.get("hostname", "?"), style="dim"),

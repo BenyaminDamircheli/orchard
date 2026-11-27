@@ -15,7 +15,7 @@ from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.message import Message
 from textual.widgets import DataTable, Footer, RichLog, Sparkline, Static
-from .theme import AMBER, APPLE, BRAND, LEAF, MUTED, ORCHARD_THEME, SKY
+from .theme import ACCENT, ERROR, INFO, LOGO, MUTED, ORCHARD_THEME, SUCCESS, WARNING
 
 _HISTORY = 600
 _RATE_WINDOW = 10.0
@@ -139,7 +139,7 @@ class OutputLog(RichLog):
         for line in lines:
             line = line.rsplit("\r", 1)[-1]
             if line.strip():
-                self.write(Text(line, style=APPLE) if event.stderr else line)
+                self.write(Text(line, style=ERROR) if event.stderr else line)
 
 
 class TrainingFinished(Message):
@@ -162,7 +162,7 @@ class DashboardApp(App):
     .card {
         width: 1fr;
         height: 4;
-        border: round $panel-lighten-2;
+        border: round $frame;
         border-title-color: $text-muted;
         padding: 0 1;
         margin-right: 1;
@@ -171,7 +171,7 @@ class DashboardApp(App):
     #middle { height: 12; }
     #chart-box {
         width: 3fr;
-        border: round $panel-lighten-2;
+        border: round $frame;
         border-title-color: $text-muted;
         border-subtitle-color: $text-muted;
         padding: 0 1;
@@ -183,7 +183,7 @@ class DashboardApp(App):
     #chart-empty { height: 1fr; content-align: center middle; color: $text-muted; }
     #nodes {
         width: 4fr;
-        border: round $panel-lighten-2;
+        border: round $frame;
         border-title-color: $text-muted;
         border-subtitle-color: $text-muted;
         background: $background;
@@ -192,7 +192,7 @@ class DashboardApp(App):
     #output {
         height: 1fr;
         min-height: 5;
-        border: round $panel-lighten-2;
+        border: round $frame;
         border-title-color: $text-muted;
         background: $background;
         padding: 0 1;
@@ -220,6 +220,8 @@ class DashboardApp(App):
         data_plane: str,
     ) -> None:
         super().__init__()
+        self.register_theme(ORCHARD_THEME)
+        self.theme = ORCHARD_THEME.name
         self._train_fn = train_fn
         self._get_state = get_state
         self._cluster = cluster
@@ -238,7 +240,7 @@ class DashboardApp(App):
 
     def compose(self) -> ComposeResult:
         with Horizontal(id="topbar"):
-            yield Static(f"{BRAND}  [bold]{self._cluster}[/]  [{SKY}]{self._uid}[/]", id="brand")
+            yield Static(f"{LOGO}  [bold]{self._cluster}[/]  [{INFO}]{self._uid}[/]", id="brand")
             yield Static("", id="status")
         yield Static("", id="meta")
         with Horizontal(id="cards"):
@@ -255,8 +257,6 @@ class DashboardApp(App):
         yield Footer()
 
     def on_mount(self) -> None:
-        self.register_theme(ORCHARD_THEME)
-        self.theme = ORCHARD_THEME.name
         self.query_one("#chart-box").border_title = "loss"
         nodes = self.query_one("#nodes", DataTable)
         nodes.border_title = "nodes"
@@ -283,9 +283,9 @@ class DashboardApp(App):
         self.training_trace = message.trace
         output = self.query_one("#output", OutputLog)
         if message.error is None:
-            output.write(Text("✓ training complete — press q to exit", style=f"bold {LEAF}"))
+            output.write(Text("✓ training complete — press q to exit", style=f"bold {SUCCESS}"))
         else:
-            output.write(Text(f"✗ training failed: {message.error}", style=f"bold {APPLE}"))
+            output.write(Text(f"✗ training failed: {message.error}", style=f"bold {ERROR}"))
             output.write(Text(message.trace.rstrip(), style=MUTED))
         self._refresh()
 
@@ -324,11 +324,11 @@ class DashboardApp(App):
         end = self._finished_at or time.monotonic()
         elapsed = format_elapsed(end - self._started)
         if not self.is_training:
-            label, color = ("✓ complete", LEAF) if self.training_error is None else ("✗ failed", APPLE)
+            label, color = ("✓ complete", SUCCESS) if self.training_error is None else ("✗ failed", ERROR)
         elif self._last_step == 0:
-            label, color = ("● starting", AMBER)
+            label, color = ("● starting", WARNING)
         else:
-            label, color = ("● training", LEAF)
+            label, color = ("● training", SUCCESS)
         self.query_one("#status", Static).update(f"[bold {color}]{label}[/]  [dim]{elapsed}[/]")
 
     def _render_meta(self, view: ClusterView) -> None:
@@ -375,7 +375,7 @@ class DashboardApp(App):
         delta = window[-1] - window[0]
         if abs(delta) < 1e-6:
             return "→ flat", MUTED
-        arrow, style = ("▼", LEAF) if delta < 0 else ("▲", APPLE)
+        arrow, style = ("▼", SUCCESS) if delta < 0 else ("▲", ERROR)
         return f"{arrow} {abs(delta):.4f} over last {len(window)}", style
 
     def _render_chart(self) -> None:
@@ -395,8 +395,8 @@ class DashboardApp(App):
         table.clear()
         for node in view.nodes:
             is_me = node.rank == self._rank
-            row_style = f"bold {APPLE}" if is_me else ("dim" if not node.alive else "")
-            dot = Text("●", style=LEAF if node.alive else APPLE)
+            row_style = f"bold {ACCENT}" if is_me else ("dim" if not node.alive else "")
+            dot = Text("●", style=SUCCESS if node.alive else ERROR)
             host = Text(node.hostname, style=row_style)
             if is_me:
                 host.append("  you", style=MUTED)
