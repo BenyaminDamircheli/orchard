@@ -305,7 +305,6 @@ func runMesh(cluster: String, world_size: Int, controlPath: String, isCoordinato
             "[p2p] startReading for rank \(rank) on conn \(conn.endpoint) state=\(conn.state)\n",
             stderr)
         let reader = FrameReader(conn) { data in
-            fputs("[p2p] FrameReader got \(data.count) bytes from rank \(rank)\n", stderr)
             guard localSocket >= 0 else { return }
             var header = Data(count: 9)
             header[0] = OP_RECV

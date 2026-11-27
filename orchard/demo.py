@@ -57,7 +57,8 @@ class DeMo:
         mx.eval(*self._deltas)
 
         if orchard.world_size > 1:
-            updates = self._all_gather_decompress(all_idx, all_val, orchard)
+            with orchard._timed_sync():
+                updates = self._all_gather_decompress(all_idx, all_val, orchard)
         else:
             updates = [
                 comp.decompress(idx, val)

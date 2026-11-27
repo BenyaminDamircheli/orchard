@@ -12,7 +12,7 @@ def _make_dct_basis(n: int) -> np.ndarray:
     basis[1:] *= math.sqrt(2.0 / n)
     return basis
 
-def _get_divisors(n: int) -> set[int]:
+def _get_divisors(n: int) -> list[int]:
     divs = set()
     for i in range(1, int(n**0.5) + 1):
         if n % i == 0:

@@ -139,6 +139,10 @@ class SparseLoCo:
         return all_idx, all_val
 
     def _gather_decompress(self, all_idx, all_val, orchard) -> list[np.ndarray]:
+        with orchard._timed_sync():
+            return self._all_gather_updates(all_idx, all_val, orchard)
+
+    def _all_gather_updates(self, all_idx, all_val, orchard) -> list[np.ndarray]:
         ws = orchard.world_size
         updates = []
         for i, ((_, shape), comp) in enumerate(zip(self._param_info, self._compressors)):

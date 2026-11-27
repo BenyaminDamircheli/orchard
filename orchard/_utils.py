@@ -2,20 +2,35 @@
 
 import logging
 import socket
+import sys
 from ._types import DEFAULT_SOCK_BUF_SIZE
 
-_log = logging.getLogger("orchard.utils")
+
+class _CurrentStderrHandler(logging.Handler):
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            print(self.format(record), file=sys.stderr)
+        except Exception:
+            self.handleError(record)
+
+
+def _root_logger() -> logging.Logger:
+    root = logging.getLogger("orchard")
+    if not root.handlers:
+        handler = _CurrentStderrHandler()
+        handler.setFormatter(logging.Formatter("[%(name)s] %(levelname)s: %(message)s"))
+        root.addHandler(handler)
+        root.setLevel(logging.INFO)
+        root.propagate = False
+    return root
+
 
 def get_logger(name: str) -> logging.Logger:
-    logger = logging.getLogger(f"orchard.{name}")
-    if not logger.handlers:
-        handler = logging.StreamHandler()
-        handler.setFormatter(logging.Formatter(
-            "[orchard %(name)s] %(levelname)s: %(message)s"
-        ))
-        logger.addHandler(handler)
-        logger.setLevel(logging.INFO)
-    return logger
+    _root_logger()
+    return logging.getLogger(f"orchard.{name}")
+
+
+_log = get_logger("utils")
 
 def get_local_ip() -> str:
     try:

@@ -8,9 +8,13 @@
         grads = orchard.average_gradients(grads)
         optimizer.update(model, grads)
         mx.eval(model.state, optimizer.state)
+        orchard.report(loss.item())
 """
 
 __version__ = "0.1.0"
+
+import time
+from contextlib import contextmanager
 
 rank: int = 0
 world_size: int = 1
@@ -21,6 +25,7 @@ _coordinator = None
 _worker_client = None
 _received_script: tuple[str, str] | None = None
 _sync_every: int = 1
+_step: int = 0
 
 
 class World:
@@ -37,7 +42,7 @@ def init(
     cluster: str | None = None,
     world_size: int | None = None,
     sync_every: int = 1,
-    timeout: float = 120.0,
+    timeout: float | None = 120.0,
     transport: str = "p2p",
 ) -> World:
     globals()["_sync_every"] = sync_every
@@ -46,56 +51,43 @@ def init(
         if transport == "p2p":
             _init_p2p(cluster, world_size, timeout)
         else:
-            _init_cluster(cluster, world_size, timeout)
-        return World()
+            _init_cluster(cluster, world_size, timeout or 120.0)
 
     return World()
 
 
-_step_counter: int = 0
+def _publish(**fields) -> None:
+    if _worker_client is not None:
+        _worker_client.set_stats(**fields)
+    if _coordinator is not None:
+        _coordinator.record(rank, **fields)
+
+
+@contextmanager
+def _timed_sync():
+    t0 = time.monotonic()
+    yield
+    _publish(sync_ms=(time.monotonic() - t0) * 1000)
 
 
 def average_gradients(grads: dict) -> dict:
     if world_size <= 1:
         return grads
 
-    import time
     import mlx.core as mx
     from ._types import ReduceOp
 
-    arrays = []
-    def _collect(d):
-        for val in d.values():
-            if isinstance(val, dict):
-                _collect(val)
-            elif hasattr(val, "shape"):
-                arrays.append(val)
-    _collect(grads)
-    mx.eval(*arrays)
-
-    t0 = time.monotonic()
-    buf = _packer.flatten(grads)
-    _comm.all_reduce(buf, ReduceOp.SUM)
-    result = _packer.unflatten(buf, grads, 1.0 / world_size)
-    sync_ms = (time.monotonic() - t0) * 1000
-
-    globals()["_step_counter"] = _step_counter + 1
-    if _worker_client is not None:
-        _worker_client.set_stats(step=_step_counter, sync_ms=sync_ms)
-    if _coordinator is not None:
-        with _coordinator._lock:
-            _coordinator._step_counts[rank] = _step_counter
-            _coordinator._sync_ms[rank] = sync_ms
-
-    return result
+    mx.eval(grads)
+    with _timed_sync():
+        buf = _packer.flatten(grads)
+        _comm.all_reduce(buf, ReduceOp.SUM)
+        return _packer.unflatten(buf, 1.0 / world_size)
 
 
 def report(loss: float) -> None:
-    if _worker_client is not None:
-        _worker_client._loss = loss
-    if _coordinator is not None:
-        with _coordinator._lock:
-            _coordinator._loss[rank] = loss
+    global _step
+    _step += 1
+    _publish(step=_step, loss=float(loss))
 
 
 def demo(model, lr: float = 1e-3, decay: float = 0.999, topk: int = 32, chunk: int = 64) -> "DeMo":

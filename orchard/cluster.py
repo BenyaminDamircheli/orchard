@@ -52,12 +52,8 @@ def advertise_cluster(
     return zc, info
 
 
-def update_cluster_count(zc, info, count: int) -> None:
-    from zeroconf import ServiceInfo
-    props = dict(info.properties)
-    props[b"current"] = str(count).encode()
-    info.properties = props
-    zc.update_service(info)
+def _decode_props(sinfo) -> dict[str, str]:
+    return {k.decode(): (v or b"").decode() for k, v in sinfo.properties.items()}
 
 
 class LiveBrowser:
@@ -65,26 +61,27 @@ class LiveBrowser:
         from zeroconf import Zeroconf, ServiceBrowser, ServiceStateChange
 
         self._clusters: dict[str, dict] = {}
+        self._uid_by_service: dict[str, str] = {}
         self._lock = threading.Lock()
         self._zc = Zeroconf()
 
         def on_change(zeroconf, service_type, name, state_change):
-            if state_change == ServiceStateChange.Added:
-                sinfo = zeroconf.get_service_info(service_type, name)
-                if sinfo is None:
-                    return
-                props = {k.decode(): v.decode() for k, v in sinfo.properties.items()}
-                uid = props.get("uid", "")
-                if uid:
-                    with self._lock:
-                        self._clusters[uid] = props
-            elif state_change == ServiceStateChange.Removed:
-                sinfo = zeroconf.get_service_info(service_type, name)
-                if sinfo:
-                    props = {k.decode(): v.decode() for k, v in sinfo.properties.items()}
-                    uid = props.get("uid", "")
-                    with self._lock:
-                        self._clusters.pop(uid, None)
+            if state_change == ServiceStateChange.Removed:
+                with self._lock:
+                    uid = self._uid_by_service.pop(name, None)
+                    self._clusters.pop(uid, None)
+                return
+            if state_change != ServiceStateChange.Added:
+                return
+            sinfo = zeroconf.get_service_info(service_type, name)
+            if sinfo is None:
+                return
+            props = _decode_props(sinfo)
+            uid = props.get("uid", "")
+            if uid:
+                with self._lock:
+                    self._clusters[uid] = props
+                    self._uid_by_service[name] = uid
 
         self._browser = ServiceBrowser(self._zc, _CLUSTER_SERVICE, handlers=[on_change])
 
@@ -96,38 +93,7 @@ class LiveBrowser:
         self._zc.close()
 
 
-def browse_clusters_live() -> LiveBrowser:
-    return LiveBrowser()
-
-
-def browse_clusters(timeout: float = 5.0) -> list[dict]:
-    from zeroconf import Zeroconf, ServiceBrowser, ServiceStateChange
-
-    zc = Zeroconf()
-    clusters: dict[str, dict] = {}
-    lock = threading.Lock()
-
-    def on_change(zeroconf, service_type, name, state_change):
-        if state_change != ServiceStateChange.Added:
-            return
-        sinfo = zeroconf.get_service_info(service_type, name)
-        if sinfo is None:
-            return
-        props = {k.decode(): v.decode() for k, v in sinfo.properties.items()}
-        uid = props.get("uid", "")
-        if uid:
-            with lock:
-                clusters[uid] = props
-
-    ServiceBrowser(zc, _CLUSTER_SERVICE, handlers=[on_change])
-    time.sleep(timeout)
-    zc.close()
-
-    with lock:
-        return sorted(clusters.values(), key=lambda c: c.get("started", "0"))
-
-
-def _discover_peers(cluster: str, world_size: int, timeout: float) -> tuple[int, dict]:
+def _discover_peers(cluster: str, world_size: int, timeout: float) -> tuple[int, dict, object]:
     from zeroconf import Zeroconf, ServiceBrowser, ServiceInfo, ServiceStateChange
 
     host = get_local_ip()
@@ -161,7 +127,7 @@ def _discover_peers(cluster: str, world_size: int, timeout: float) -> tuple[int,
         sinfo = zeroconf.get_service_info(service_type, name)
         if sinfo is None:
             return
-        props = {k.decode(): v.decode() for k, v in sinfo.properties.items()}
+        props = _decode_props(sinfo)
         if props.get("cluster") != cluster:
             return
         pid_key = props.get("peer_id", "")

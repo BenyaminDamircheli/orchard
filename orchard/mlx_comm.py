@@ -1,83 +1,49 @@
 """Gradient packing: flatten to float32, reduce, cast back."""
 
-from typing import Any
+from typing import NamedTuple
 import numpy as np
 import mlx.core as mx
+from mlx.utils import tree_flatten, tree_unflatten
+
+
+class _Slot(NamedTuple):
+    key: str
+    shape: tuple[int, ...]
+    dtype: mx.Dtype
+    size: int
+
 
 class _GradientPacker:
     def __init__(self) -> None:
-        self._metadata: list | None = None
+        self._layout: list[_Slot] | None = None
         self._buf: np.ndarray | None = None
-        self._total: int = 0
 
-    def flatten(self, grads: dict) -> np.ndarray:
-        """Flatten a dictionary of tensors into a buffer of floats."""
-        if self._metadata is None:
-            self._metadata = []
-            self._total = 0
-            self._scan(grads, "")
-            self._buf = np.empty(self._total, dtype=np.float32)
+    @staticmethod
+    def _leaves(tree) -> list[tuple[str, mx.array]]:
+        return [(k, v) for k, v in tree_flatten(tree) if isinstance(v, mx.array)]
 
-        buf = self._buf
+    def flatten(self, tree) -> np.ndarray:
+        leaves = self._leaves(tree)
+        if self._layout is None:
+            self._layout = [_Slot(k, tuple(v.shape), v.dtype, v.size) for k, v in leaves]
+            self._buf = np.empty(sum(s.size for s in self._layout), dtype=np.float32)
+
+        if [k for k, _ in leaves] != [s.key for s in self._layout]:
+            raise ValueError("Gradient tree structure changed between steps")
+
         offset = 0
-        for path, shape, mlx_dtype in self._metadata:
-            size = int(np.prod(shape))
-            buf[offset : offset + size] = np.array(
-                self._resolve(grads, path).astype(mx.float32), copy=False).ravel()
-            offset += size
-        return buf
+        for (_, arr), slot in zip(leaves, self._layout):
+            self._buf[offset : offset + slot.size] = np.array(arr.astype(mx.float32), copy=False).ravel()
+            offset += slot.size
+        return self._buf
 
-    def unflatten(self, buf: np.ndarray, grads: dict, scale: float = 1.0) -> dict:
-        """Unflatten a buffer of flattened gradients back into a dictionary of tensors."""
-        result = {}
+    def unflatten(self, buf: np.ndarray, scale: float = 1.0):
+        items = []
         offset = 0
-
-        for path, shape, mlx_dtype in self._metadata:
-            size = int(np.prod(shape))
-            chunk = buf[offset : offset + size].reshape(shape)
-            mx_arr = mx.array(chunk)
+        for slot in self._layout:
+            arr = mx.array(buf[offset : offset + slot.size]).reshape(slot.shape)
             if scale != 1.0:
-                mx_arr = mx_arr * scale
-            self._set_nested(result, path, mx_arr.astype(mlx_dtype))
-            offset += size
-        self._merge_non_tensors(grads, result)
-        return result
-
-    def _scan(self, d: dict, prefix: str) -> None:
-        """Scan a dictionary of tensors and build metadata."""
-        for key, val in d.items():
-            path = f"{prefix}/{key}" if prefix else key
-            if isinstance(val, dict):
-                self._scan(val, path)
-            elif hasattr(val, "shape"):
-                self._metadata.append((path, val.shape, val.dtype))
-                self._total += int(np.prod(val.shape))
-    
-    @staticmethod
-    def _resolve(d: dict, path: str) -> Any:
-        """Resolve a path in a dictionary of tensors."""
-        for part in path.split("/")[:-1]:
-            d = d[part]
-        return d[path.split("/")[-1]]
-    
-    @staticmethod
-    def _set_nested(d: dict, path: str, value) -> None:
-        """Set a value in a nested dictionary."""
-        parts = path.split("/")
-        for part in parts[:-1]:
-            if part not in d:
-                d[part] = {}
-            d = d[part]
-        d[parts[-1]] = value
-    
-    @staticmethod
-    def _merge_non_tensors(src: dict, dst: dict) -> None:
-        """Merge non-tensors from source dictionary into destination dictionary."""
-        for key, val in src.items():
-            if isinstance(val, dict):
-                if key not in dst:
-                    dst[key] = {}
-                _GradientPacker._merge_non_tensors(val, dst[key])
-            elif key not in dst:
-                dst[key] = val
-
+                arr = arr * scale
+            items.append((slot.key, arr.astype(slot.dtype)))
+            offset += slot.size
+        return tree_unflatten(items)

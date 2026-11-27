@@ -23,14 +23,11 @@ class Group:
 
         if transport is not None:
             self._transport = transport
+        elif transport_type == TransportType.TCP:
+            from .transport.tcp import TCPTransport
+            self._transport = TCPTransport(rank, world_size, store)
         else:
-            match transport_type:
-                case TransportType.TCP:
-                    from .transport.tcp import TCPTransport
-                    self._transport = TCPTransport(rank, world_size, store)
-                case TransportType.P2P:
-                    from .transport.p2p import P2PTransport
-                    self._transport = P2PTransport(rank, world_size, store)
+            raise ValueError(f"Transport type {transport_type} needs an explicit transport")
 
     @property
     def rank(self) -> int:

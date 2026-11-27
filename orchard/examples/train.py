@@ -1,6 +1,6 @@
 """Distributed LoRA fine-tuning.
 
-    orchard start examples/train.py -n 4
+    orchard start orchard/examples/train.py -n 4
 """
 
 import orchard

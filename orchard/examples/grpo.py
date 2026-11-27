@@ -5,8 +5,8 @@ compute advantages, train with policy gradient. CPU-parallel
 verification leverages Apple Silicon's unified memory — zero-copy
 between GPU (generation) and CPU (verification).
 
-    orchard run examples/grpo.py                # single device
-    orchard start examples/grpo.py -n 2         # distributed
+    orchard run orchard/examples/grpo.py                # single device
+    orchard start orchard/examples/grpo.py -n 2         # distributed
 """
 
 import orchard

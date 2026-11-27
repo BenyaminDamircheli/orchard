@@ -65,12 +65,14 @@ class HybridTransport(Transport):
         is_coordinator: bool = False,
         uid: str = "",
         script_name: str = "",
+        timeout: float | None = None,
     ) -> "HybridTransport":
-        inner = P2PTransport.create_standalone(
+        inner = P2PTransport(
             cluster_name, world_size,
             is_coordinator=is_coordinator,
             uid=uid,
             script_name=script_name,
+            timeout=timeout,
         )
         return cls(inner)
 
@@ -205,10 +207,6 @@ class HybridTransport(Transport):
     def rank(self) -> int:
         return self._inner.rank
 
-    @property
-    def _process(self):
-        return getattr(self._inner, '_process', None)
-
     def get_disconnected_peers(self) -> set[int]:
         return self._inner.get_disconnected_peers()
 
@@ -223,6 +221,10 @@ class HybridTransport(Transport):
                 pass
         self._tcp_sockets.clear()
         self._inner.close()
+
+    @property
+    def upgraded(self) -> bool:
+        return self._upgraded
 
     @property
     def transport_type(self) -> str:

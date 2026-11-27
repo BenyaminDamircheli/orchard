@@ -107,7 +107,7 @@ class DiLoCo:
 
         buf = self._packer.flatten(pseudo_grads)
         averaged = self._allreduce_buf(buf, orchard)
-        pseudo_grads = self._packer.unflatten(averaged, pseudo_grads, 1.0 / orchard.world_size)
+        pseudo_grads = self._packer.unflatten(averaged, 1.0 / orchard.world_size)
 
         model.update(self._initial_params)
         self._outer_optim.apply_gradients(pseudo_grads, model)
@@ -132,8 +132,7 @@ class DiLoCo:
         return True
 
     def _apply_async_result(self, model, averaged_buf, world_size) -> None:
-        dummy = tree_map(lambda x: x, self._pending_initial)
-        pseudo_grads = self._packer.unflatten(averaged_buf, dummy, 1.0 / world_size)
+        pseudo_grads = self._packer.unflatten(averaged_buf, 1.0 / world_size)
 
         saved_params = _deep_copy(dict(model.trainable_parameters()))
         model.update(self._pending_initial)
@@ -152,6 +151,10 @@ class DiLoCo:
         self._pending_initial = None
 
     def _allreduce_buf(self, buf: np.ndarray, orchard) -> np.ndarray:
+        with orchard._timed_sync():
+            return self._reduce(buf, orchard)
+
+    def _reduce(self, buf: np.ndarray, orchard) -> np.ndarray:
         if self._quantize:
             code, scale = _quantize_e3m0(buf)
             gathered_codes = np.array(orchard._comm.all_gather(code))

@@ -4,19 +4,20 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.text import Text
 from rich.align import Align
+from .ui.theme import AMBER, APPLE, LEAF, MUTED
 
 
 PALETTE = {
-    "leaf": "bold #5cb85c",
+    "leaf": f"bold {LEAF}",
     "stem": "#6e4f1e",
     "shine": "bold #ffd1d1",
-    "skin": "bold #d23838",
-    "skin_dim": "#a02323",
-    "accent": "bold #d23838",
-    "muted": "dim #888888",
-    "ok": "bold #5cb85c",
-    "warn": "bold #d29a38",
-    "bad": "bold #d23838",
+    "skin": f"bold {APPLE}",
+    "skin_dim": "#a8322c",
+    "accent": f"bold {APPLE}",
+    "muted": MUTED,
+    "ok": f"bold {LEAF}",
+    "warn": f"bold {AMBER}",
+    "bad": f"bold {APPLE}",
 }
 
 
@@ -72,7 +73,7 @@ def banner_panel(version: str, subtitle: str | None = None) -> Panel:
         Align.left(body),
         border_style=PALETTE["skin_dim"],
         padding=(1, 3),
-        title="[#5cb85c]◖[/][bold #d23838]●[/] [bold]orchard[/]",
+        title=f"[{LEAF}]◖[/][bold {APPLE}]●[/] [bold]orchard[/]",
         title_align="left",
     )
 

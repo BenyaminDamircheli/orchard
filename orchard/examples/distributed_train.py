@@ -1,6 +1,6 @@
 """Distributed training across multiple Macs.
 
-    orchard start examples/distributed_train.py -n 2
+    orchard start orchard/examples/distributed_train.py -n 2
 """
 
 import orchard
@@ -39,6 +39,7 @@ def main():
         grads = orchard.average_gradients(grads)
         optimizer.update(model, grads)
         mx.eval(model.state, optimizer.state)
+        orchard.report(loss.item())
         if world.rank() == 0 and step % 10 == 0:
             print(f"  Step {step:>3}: loss = {loss.item():.4f}")
 

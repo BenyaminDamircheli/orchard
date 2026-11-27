@@ -34,17 +34,18 @@ def _init_cluster(cluster: str, ws: int, timeout: float) -> None:
 
     worker_client = WorkerClient(coord_host, coord_port, my_rank)
     orchard._worker_client = worker_client
+    if my_rank != 0:
+        orchard._received_script = worker_client.fetch_script()
     orchard._comm = Communicator(group, worker_client)
     _init_packer()
 
 
-def _init_p2p(cluster: str, ws: int, timeout: float) -> None:
+def _init_p2p(cluster: str, ws: int, timeout: float | None) -> None:
     import orchard
     from .transport.hybrid import HybridTransport
     from .group import Group
     from .comm import Communicator
     from .coordinator import P2PCoordinatorServer, P2PWorkerClient
-    from .control import MsgType, encode_ctrl, decode_ctrl
 
     is_coord = os.environ.get("ORCHARD_IS_COORDINATOR") == "1"
     uid = os.environ.get("ORCHARD_P2P_UID", "")
@@ -56,15 +57,15 @@ def _init_p2p(cluster: str, ws: int, timeout: float) -> None:
         is_coordinator=is_coord,
         uid=uid,
         script_name=script_name,
+        timeout=timeout,
     )
     orchard.rank = transport.rank
     orchard.world_size = ws
 
-    if ws > 1 and not os.environ.get("ORCHARD_NO_WIFI"):
+    if not os.environ.get("ORCHARD_NO_WIFI"):
         transport._try_wifi_upgrade()
 
-    if ws > 1:
-        _distribute_script(orchard, transport, script, ws, encode_ctrl, decode_ctrl, MsgType)
+    _distribute_script(orchard, transport, script, ws)
 
     if orchard.rank == 0:
         orchard._coordinator = P2PCoordinatorServer(ws, transport)
@@ -79,12 +80,16 @@ def _init_p2p(cluster: str, ws: int, timeout: float) -> None:
     orchard._comm = Communicator(group, worker)
     _init_packer()
 
-    if not transport._upgraded:
+    if not transport.upgraded:
         transport.start_keepalive()
 
 
-def _distribute_script(orchard, transport, script, ws, encode_ctrl, decode_ctrl, MsgType):
-    if orchard.rank == 0 and script and os.path.exists(script):
+def _distribute_script(orchard, transport, script: str, ws: int) -> None:
+    from .control import CTRL_MAGIC, MsgType, encode_ctrl, decode_ctrl
+
+    if orchard.rank == 0:
+        if not script or not os.path.exists(script):
+            return
         with open(script) as f:
             content = f.read()
         msg = encode_ctrl(MsgType.SCRIPT_RESPONSE, {
@@ -93,12 +98,16 @@ def _distribute_script(orchard, transport, script, ws, encode_ctrl, decode_ctrl,
         })
         for r in range(1, ws):
             transport.send_raw(r, msg)
-    elif orchard.rank != 0:
-        raw = transport.recv_ctrl(0)
+        return
+
+    while True:
+        raw = transport.recv_ctrl(0, timeout=60.0)
+        if not raw.startswith(CTRL_MAGIC):
+            continue
         msg_type, payload = decode_ctrl(raw)
-        if msg_type != MsgType.SCRIPT_RESPONSE:
-            raise ValueError(f"Expected script, got {msg_type}")
-        orchard._received_script = (payload["name"], payload["content"])
+        if msg_type == MsgType.SCRIPT_RESPONSE:
+            orchard._received_script = (payload["name"], payload["content"])
+            return
 
 
 def _init_packer() -> None:
